@@ -15,6 +15,7 @@ const BY_NAME = {
   'Personal': '👤', 'Clothes': '👕', 'Personal care': '🧴', 'Outings': '🎉', 'Travel': '✈️', 'Subscriptions': '🔁',
   'Obligations': '📅', 'Installments': '💳', 'Savings circle': '🤝', 'Card payments': '💳',
   'Occasions': '🎁', 'Gifts': '🎁', 'Charity': '🤲', 'Events': '🎊', 'Other': '📌',
+  'Advances': '🤝', 'Road expenses': '🛣️', 'Donation': '🤲', 'Cleaning supplies': '🧹',
   'Salary': '💰', 'Side work': '🛠️', 'Balance adjustment': '⚖️',
 };
 
@@ -25,7 +26,7 @@ export function catIcon(c) {
 
 // الأيقونات المتاحة للاختيار عند إضافة أو تعديل بند
 export const ICON_CHOICES = [
-  '🏠', '🏢', '🏬', '🏭', '💡', '🚰', '🔥', '📶', '🌐', '🔧', '🧺', '🧹',
+  '🏠', '🏢', '🏬', '🏭', '💡', '🚰', '🔥', '📶', '🌐', '🔧', '🧺', '🧹', '🛣️',
   '🛒', '🍽️', '🍔', '☕', '🥦', '🛵', '🚗', '⛽', '🚕', '🚌', '🚚', '✈️',
   '📱', '💻', '🩺', '💊', '🧪', '🎓', '🏫', '📚', '✏️', '👕', '🧴', '🎉',
   '🎁', '🤲', '🎊', '💳', '📅', '🤝', '💼', '🏛️', '📦', '🏷️', '📉', '🔁',

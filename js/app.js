@@ -1,5 +1,5 @@
 // نقطة البداية: الراوتر، شريط التنقل، القفل، والـ Service Worker
-import { seedIfEmpty, getMeta, normalizeTwoLevels } from './db.js';
+import { seedIfEmpty, getMeta, normalizeTwoLevels, ensureExtraCategories } from './db.js';
 import { onChange, changed } from './store.js';
 import { startAutoSync, scheduleSync, setOnApplied, onSyncStatus } from './sync.js';
 import { homeView, txListView, walletView, accountsView, settingsView, categoriesView, reportsView } from './views.js';
@@ -85,11 +85,13 @@ document.addEventListener('visibilitychange', () => {
 async function start() {
   await seedIfEmpty();
   await normalizeTwoLevels();
+  await ensureExtraCategories();
   setLang(await getMeta('lang', 'ar'));
   try { await navigator.storage?.persist?.(); } catch { /* اختياري */ }
   await lockIfNeeded();
   onChange(async ({ local }) => { await render(); if (local) scheduleSync(); });
-  setOnApplied(() => changed({ local: false }));
+  // بعد ما بيانات السحابة تنزل، نضيف البنود الناقصة للمحافظ اللي جت منها
+  setOnApplied(async () => { const n = await ensureExtraCategories(); changed({ local: n > 0 }); });
   window.addEventListener('hashchange', render);
   await render();
   startAutoSync();

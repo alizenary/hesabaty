@@ -43,11 +43,14 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); }
-body { min-height: 100vh; font-size: 15px; line-height: 1.45; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
+body { min-height: 100vh; min-height: 100dvh; overscroll-behavior-y: none; font-size: 15px; line-height: 1.45; }
 #app { max-width: 560px; margin: 0 auto; padding-bottom: calc(var(--nav-h) + 24px + env(safe-area-inset-bottom)); }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
-input, select { font: inherit; color: inherit; }
+input, select, textarea { font: inherit; color: inherit; }
+/* أقل من 16px بيخلي الآيفون يعمل زوم لوحده لما تدوس على خانة */
+input, select, textarea { font-size: max(16px, 1em); }
 .ic { width: 20px; height: 20px; flex: none; }
 [dir="rtl"] .back .ic { transform: scaleX(-1); }
 
@@ -188,8 +191,8 @@ input, select { font: inherit; color: inherit; }
 /* الشيت */
 .sheet-wrap { position: fixed; inset: 0; z-index: 50; }
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.35); opacity: 0; transition: opacity .2s; }
-.sheet { position: absolute; bottom: 0; inset-inline: 0; max-width: 560px; margin: 0 auto; max-height: 92vh; overflow-y: auto; background: var(--card); border-radius: 20px 20px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .2s ease-out; }
-.sheet.tall { min-height: 70vh; }
+.sheet { position: absolute; bottom: 0; inset-inline: 0; max-width: 560px; margin: 0 auto; max-height: 92vh; max-height: 92dvh; overflow-y: auto; background: var(--card); border-radius: 20px 20px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .2s ease-out; }
+.sheet.tall { min-height: 70vh; min-height: 70dvh; }
 .sheet-wrap.open .sheet { transform: none; }
 .sheet-wrap.open .sheet-backdrop { opacity: 1; }
 .sheet-handle { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }

@@ -137,6 +137,7 @@ export async function createCustody({ name, color, openingEGP = 0, openingUSD = 
       id: uid(), walletId: wallet.id, parentId: null, kind: 'expense',
       nameAr: 'تحويل للمالك', nameEn: 'Transfer to owner', system: 'owner_transfer', order: 99,
     }));
+    await ensureExtraCategories(wallet.id);
   }
   return wallet;
 }
@@ -171,6 +172,53 @@ export async function seedIfEmpty() {
   });
   await createCustody({ name: 'عهدة الشركة', color: '#7b2cbf' });
   return true;
+}
+
+// ---------- بنود إضافية (بتتضاف للأجهزة القديمة والجديدة) ----------
+// [مفتاح ثابت, عربي, إنجليزي, أيقونة]
+const EXTRA_CATS = {
+  personal: { expense: [
+    ['advances', 'سلف', 'Advances', '🤝'],
+    ['road', 'مصروفات طريق', 'Road expenses', '🛣️'],
+    ['donation', 'تبرع', 'Donation', '🤲'],
+  ] },
+  custody: { expense: [
+    ['advances', 'سلف', 'Advances', '🤝'],
+    ['cleaning', 'منظفات', 'Cleaning supplies', '🧹'],
+  ] },
+};
+
+// id ثابت من المحفظة + المفتاح، عشان لو جهازين ضافوا نفس البند ما يتكررش بعد المزامنة
+async function fixedId(text) {
+  const buf = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  buf[6] = (buf[6] & 0x0f) | 0x50; buf[8] = (buf[8] & 0x3f) | 0x80;
+  const h = [...buf.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+
+// بيضيف البنود الناقصة كبنود رئيسية. لو البند اتحذف قبل كده أو فيه بند بنفس الاسم ما بيضيفوش تاني.
+export async function ensureExtraCategories(onlyWalletId = null) {
+  const wallets = (await allWallets()).filter((w) => !onlyWalletId || w.id === onlyWalletId);
+  const cats = await db.categories.toArray(); // شامل المحذوف
+  let added = 0;
+  for (const w of wallets) {
+    const spec = EXTRA_CATS[w.type];
+    if (!spec) continue;
+    for (const [kind, list] of Object.entries(spec)) {
+      const roots = cats.filter((c) => c.walletId === w.id && c.kind === kind && !c.parentId && !c.deletedAt);
+      let order = Math.max(-1, ...roots.filter((c) => !c.system).map((c) => c.order ?? 0)) + 1;
+      for (const [key, nameAr, nameEn, icon] of list) {
+        const id = await fixedId(`${w.id}:${kind}:${key}`);
+        if (cats.some((c) => c.id === id)) continue;
+        if (roots.some((c) => c.nameAr === nameAr)) continue;
+        const row = stamp({ id, walletId: w.id, parentId: null, kind, nameAr, nameEn, icon, order: order++ });
+        await db.categories.put(row);
+        cats.push(row);
+        added++;
+      }
+    }
+  }
+  return added;
 }
 
 // البنود مستويين بس (رئيسي وفرعي): أي بند أعمق بيتنقل تحت البند الرئيسي بتاعه
