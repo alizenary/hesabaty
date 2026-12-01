@@ -175,16 +175,19 @@ export async function seedIfEmpty() {
 }
 
 // ---------- بنود إضافية (بتتضاف للأجهزة القديمة والجديدة) ----------
-// [مفتاح ثابت, عربي, إنجليزي, أيقونة]
+// كل بند: مفتاح ثابت، والاسم، والأيقونة، ومكانه:
+//   parent: البند الرئيسي اللي يتحط تحته (بالاسم الإنجليزي الافتراضي أو العربي)
+//   nextTo: بند يتحط جنبه (نفس الأب، وبعده على طول)
+//   fallback: لو "nextTo" مش موجود يتحط تحت ده
 const EXTRA_CATS = {
   personal: { expense: [
-    ['advances', 'سلف', 'Advances', '🤝'],
-    ['road', 'مصروفات طريق', 'Road expenses', '🛣️'],
-    ['donation', 'تبرع', 'Donation', '🤲'],
+    { key: 'advances', ar: 'سلف', en: 'Advances', icon: '🤝', parent: ['Other', 'أخرى'] },
+    { key: 'road', ar: 'مصروفات طريق', en: 'Road expenses', icon: '🛣️', parent: ['Transport', 'المواصلات'] },
+    { key: 'donation', ar: 'تبرع', en: 'Donation', icon: '🤲', parent: ['Occasions', 'مناسبات'], after: ['Charity', 'صدقات'] },
   ] },
   custody: { expense: [
-    ['advances', 'سلف', 'Advances', '🤝'],
-    ['cleaning', 'منظفات', 'Cleaning supplies', '🧹'],
+    { key: 'advances', ar: 'سلف', en: 'Advances', icon: '🤝', nextTo: ['salar', 'wage', 'مرتب', 'رواتب', 'راتب', 'اجور'], fallback: ['General & admin', 'مصروفات إدارية وعمومية'] },
+    { key: 'cleaning', ar: 'منظفات', en: 'Cleaning supplies', icon: '🧹', parent: ['General & admin', 'مصروفات إدارية وعمومية'] },
   ] },
 };
 
@@ -196,29 +199,68 @@ async function fixedId(text) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
-// بيضيف البنود الناقصة كبنود رئيسية. لو البند اتحذف قبل كده أو فيه بند بنفس الاسم ما بيضيفوش تاني.
+const simple = (x) => String(x || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase();
+const named = (c, names) => names.some((n) => simple(n) === simple(c.nameEn) || simple(n) === simple(c.nameAr));
+
+// بيحدد مكان البند: { parentId, order }
+function placeFor(spec, list, selfId) {
+  const kids = (pid) => list.filter((c) => (c.parentId || null) === pid && c.id !== selfId);
+  const endOf = (pid) => Math.max(-1, ...kids(pid).filter((c) => !c.system).map((c) => c.order ?? 0)) + 1;
+  if (spec.nextTo) {
+    // "مرتبات" أو "المرتبات والأجور"... ولو فيه فرعي ورئيسي بالاسم ده، الفرعي أولى
+    const has = (c) => spec.nextTo.some((n) => simple(c.nameAr).includes(simple(n)) || simple(c.nameEn).includes(simple(n)));
+    const hits = list.filter((c) => c.id !== selfId && !c.system && has(c));
+    const sib = hits.find((c) => c.parentId) || hits[0];
+    if (sib) {
+      // لو "المرتبات" بند رئيسي، "سلف" تتحط تحته (ما ينفعش يبقى رئيسي جنبه)
+      if (!sib.parentId) return { parentId: sib.id, order: endOf(sib.id) };
+      return { parentId: sib.parentId, order: (sib.order ?? 0) + 0.5 };
+    }
+  }
+  const pNames = spec.parent || spec.fallback;
+  const parent = pNames && list.find((c) => !c.parentId && !c.system && c.id !== selfId && named(c, pNames));
+  if (!parent) return { parentId: null, order: endOf(null) };
+  const after = spec.after && kids(parent.id).find((c) => named(c, spec.after));
+  return { parentId: parent.id, order: after ? (after.order ?? 0) + 0.5 : endOf(parent.id) };
+}
+
+// بيضيف البنود الناقصة في أماكنها، وبينقل اللي اتضافوا قبل كده كبنود رئيسية.
+// لو البند اتحذف، أو اتنقل بإيد المستخدم، أو فيه بند بنفس الاسم، ما بيلمسوش.
 export async function ensureExtraCategories(onlyWalletId = null) {
   const wallets = (await allWallets()).filter((w) => !onlyWalletId || w.id === onlyWalletId);
-  const cats = await db.categories.toArray(); // شامل المحذوف
-  let added = 0;
+  const all = await db.categories.toArray(); // شامل المحذوف
+  let changedCount = 0;
   for (const w of wallets) {
-    const spec = EXTRA_CATS[w.type];
-    if (!spec) continue;
-    for (const [kind, list] of Object.entries(spec)) {
-      const roots = cats.filter((c) => c.walletId === w.id && c.kind === kind && !c.parentId && !c.deletedAt);
-      let order = Math.max(-1, ...roots.filter((c) => !c.system).map((c) => c.order ?? 0)) + 1;
-      for (const [key, nameAr, nameEn, icon] of list) {
-        const id = await fixedId(`${w.id}:${kind}:${key}`);
-        if (cats.some((c) => c.id === id)) continue;
-        if (roots.some((c) => c.nameAr === nameAr)) continue;
-        const row = stamp({ id, walletId: w.id, parentId: null, kind, nameAr, nameEn, icon, order: order++ });
+    const specs = EXTRA_CATS[w.type];
+    if (!specs) continue;
+    for (const [kind, list] of Object.entries(specs)) {
+      for (const spec of list) {
+        const alive = all.filter((c) => c.walletId === w.id && c.kind === kind && !c.deletedAt);
+        const id = await fixedId(`${w.id}:${kind}:${spec.key}`);
+        const existing = all.find((c) => c.id === id);
+        if (existing) {
+          if (existing.deletedAt) continue;
+          // بنحرّكه بس لو لسه في المكان اللي احنا حطيناه فيه (المستخدم ما غيّروش)
+          const auto = existing.autoParent === undefined ? existing.parentId == null : existing.parentId === existing.autoParent;
+          if (!auto) continue;
+          const pl = placeFor(spec, alive, id);
+          if ((existing.parentId || null) === pl.parentId) continue;
+          const row = stamp({ ...existing, parentId: pl.parentId, autoParent: pl.parentId, order: pl.order });
+          await db.categories.put(row);
+          all.splice(all.indexOf(existing), 1, row);
+          changedCount++;
+          continue;
+        }
+        if (alive.some((c) => simple(c.nameAr) === simple(spec.ar))) continue;
+        const pl = placeFor(spec, alive, id);
+        const row = stamp({ id, walletId: w.id, parentId: pl.parentId, autoParent: pl.parentId, kind, nameAr: spec.ar, nameEn: spec.en, icon: spec.icon, order: pl.order });
         await db.categories.put(row);
-        cats.push(row);
-        added++;
+        all.push(row);
+        changedCount++;
       }
     }
   }
-  return added;
+  return changedCount;
 }
 
 // البنود مستويين بس (رئيسي وفرعي): أي بند أعمق بيتنقل تحت البند الرئيسي بتاعه

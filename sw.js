@@ -1,6 +1,6 @@
 // Service Worker: بيخزن ملفات التطبيق عشان يفتح من غير نت.
 // غيّر رقم النسخة مع كل تحديث عشان الأجهزة تنزّل الملفات الجديدة.
-const VERSION = 'v0.4.0';
+const VERSION = 'v0.4.1';
 const CACHE = `hesabaty-${VERSION}`;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
