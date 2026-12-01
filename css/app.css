@@ -385,3 +385,25 @@ button.pill-select { padding-inline: 12px 26px; font-size: 13px; font-weight: 60
 .quick-mic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: #fff; flex: none; }
 .quick-mic.on { background: #d62828; animation: micPulse 1s infinite; }
 @keyframes micPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(214,40,40,.5); } 50% { box-shadow: 0 0 0 8px rgba(214,40,40,0); } }
+
+/* فلاتر العمليات */
+.period-row { display: flex; gap: 6px; }
+.period-row.scroll { overflow-x: auto; scrollbar-width: none; padding: 2px; } .period-row.scroll::-webkit-scrollbar { display: none; } .period-row .chip { flex: none; }
+.mini-filters.wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mini-filters.wrap .pill-select { width: 100%; justify-content: flex-start; min-width: 0; }
+.mini-filters.wrap .pill-select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-row { display: flex; gap: 8px; align-items: center; }
+.search-row .btn { flex: none; min-height: 44px; }
+.search input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+.sum-card { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--card); border-radius: 14px; padding: 10px 8px; box-shadow: var(--shadow); text-align: center; }
+.sum-card span { display: block; font-size: 11.5px; color: var(--muted); }
+.sum-card b { font-size: 13.5px; white-space: nowrap; }
+.day-head { display: flex; justify-content: space-between; align-items: baseline; }
+.day-head .income, .day-head .expense { font-size: 12.5px; }
+.multi-search { position: sticky; top: -8px; z-index: 2; background: var(--card); padding: 4px 0 8px; }
+.multi-search input { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
+/* أزرار الصف ما تتكسرش على سطرين */
+.row.gap > .btn.grow { white-space: nowrap; padding-inline: 8px; gap: 4px; font-size: 14px; min-width: 0; }
+.row.gap > .btn.grow .ic { width: 18px; height: 18px; }
+.period-row.scroll { overflow: visible; }
+.period-row .chip { flex: 1 1 auto; padding: 0 6px; font-size: 12.5px; }

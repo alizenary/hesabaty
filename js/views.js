@@ -9,7 +9,7 @@ import { openSheet, confirmBox, toast, icon } from './ui.js';
 import { exportStatement, exportBackup, importBackup } from './export.js';
 import { getConfig, saveConfig, signIn, signUp, signOut, syncNow, afterSignIn, getSyncStatus, onSyncStatus } from './sync.js';
 import {
-  t, esc, money, fmtDate, fmtTime, dayKey, toMinor, fromMinor, startOfDay, addDays, startOfMonth,
+  t, esc, money, fmtDate, fmtTime, dayKey, toMinor, fromMinor, startOfDay, addDays, startOfMonth, toLocalInput,
   catName, accName, walletName, state, setLang, sha256,
 } from './util.js';
 
@@ -107,53 +107,90 @@ export async function homeView(root) {
 }
 
 // ---------------- العمليات ----------------
-const txFilter = { month: null, q: '', f: newFilter() };
+const txFilter = { period: 'month', month: null, from: null, to: null, q: '', f: newFilter() };
 
 export async function txListView(root, params) {
   const ix = await getIndex();
   if (params.get('wallet')) { txFilter.f.wallet = new Set([params.get('wallet')]); history.replaceState(null, '', '#/tx'); }
+  const rerender = () => txListView(root, new URLSearchParams());
+
+  // ---------- الفترة ----------
   const m = txFilter.month ? new Date(txFilter.month) : new Date(startOfMonth());
-  const from = new Date(m.getFullYear(), m.getMonth(), 1).toISOString();
-  const to = new Date(m.getFullYear(), m.getMonth() + 1, 1).toISOString();
+  let from = null, to = null;
+  if (txFilter.period === 'today') from = startOfDay();
+  else if (txFilter.period === 'week') from = addDays(startOfDay(), -6);
+  else if (txFilter.period === 'month') { from = new Date(m.getFullYear(), m.getMonth(), 1).toISOString(); to = new Date(m.getFullYear(), m.getMonth() + 1, 1).toISOString(); }
+  else if (txFilter.period === 'custom') { from = txFilter.from; to = txFilter.to; }
+
+  // ---------- البحث: الوصف، والمكان، والبند، والحساب، والمحفظة، والمبلغ ----------
   const q = txFilter.q.trim().toLowerCase();
+  const hayOf = (tx) => {
+    const c = ix.catById.get(tx.categoryId);
+    return [tx.note, tx.place, catName(c), c?.parentId ? catName(ix.catById.get(c.parentId)) : '',
+      accName(ix.accountById.get(tx.accountId)), accName(ix.accountById.get(tx.toAccountId)),
+      walletName(ix.walletById.get(tx.walletId)), String(tx.amount / 100)].join(' ').toLowerCase();
+  };
 
   const list = ix.transactions.filter((tx) => {
-    if (tx.date < from || tx.date >= to) return false;
+    if (from && tx.date < from) return false;
+    if (to && tx.date >= to) return false;
     if (!matches(tx, txFilter.f, ix)) return false;
-    if (q) {
-      const hay = [tx.note, tx.place, catName(ix.catById.get(tx.categoryId)), accName(ix.accountById.get(tx.accountId))].join(' ').toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
+    if (q && !hayOf(tx).includes(q)) return false;
     return true;
   }).sort(byDateDesc);
 
   const groups = new Map();
   for (const tx of list) { const k = dayKey(tx.date); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(tx); }
+  // التحويل للمالك مش بيتحسب مصروف (زي التقارير)
+  const isOwner = (tx) => ix.catById.get(tx.categoryId)?.system === 'owner_transfer';
   let sumIn = 0, sumOut = 0;
-  for (const tx of list) { if (txCurrency(ix, tx) !== 'EGP') continue; if (tx.type === 'income') sumIn += tx.amount; else if (tx.type === 'expense') sumOut += tx.amount; }
+  for (const tx of list) { if (txCurrency(ix, tx) !== 'EGP') continue; if (tx.type === 'income') sumIn += tx.amount; else if (tx.type === 'expense' && !isOwner(tx)) sumOut += tx.amount; }
+  const active = Object.values(txFilter.f).reduce((n, set) => n + set.size, 0) + (q ? 1 : 0);
+  const dayTotal = (txs) => txs.reduce((n, tx) => n + (txCurrency(ix, tx) !== 'EGP' || isOwner(tx) ? 0 : tx.type === 'income' ? tx.amount : tx.type === 'expense' ? -tx.amount : 0), 0);
 
   root.innerHTML = `
     ${header(t('transactions'))}
     <div class="page">
-      <div class="month-nav">
+      <div class="period-row scroll">${['today', 'week', 'month', 'all', 'custom'].map((p) => `<button class="chip small ${txFilter.period === p ? 'on' : ''}" data-period="${p}">${t('p_' + p)}</button>`).join('')}</div>
+      ${txFilter.period === 'month' ? `<div class="month-nav">
         <button class="icon-btn" data-m="-1" aria-label="prev">${icon(state.lang === 'ar' ? 'chev' : 'back')}</button>
         <strong>${fmtDate(from, { month: 'long', year: 'numeric' })}</strong>
         <button class="icon-btn" data-m="1" aria-label="next">${icon(state.lang === 'ar' ? 'back' : 'chev')}</button>
+      </div>` : ''}
+      ${txFilter.period === 'custom' ? `<div class="row gap two"><label class="field"><span>${t('from')}</span><input type="date" id="pFrom" value="${txFilter.from ? toLocalInput(txFilter.from).slice(0, 10) : ''}"></label><label class="field"><span>${t('to')}</span><input type="date" id="pTo" value="${txFilter.to ? toLocalInput(addDays(txFilter.to, -1)).slice(0, 10) : ''}"></label></div>` : ''}
+      <div class="filter-grid">${pillsHtml(txFilter.f, ['type', 'wallet', 'account', 'cat'], ix).replace('mini-filters scroll', 'mini-filters wrap')}</div>
+      <div class="search-row">
+        <label class="search grow">${icon('search')}<input id="q" type="search" value="${esc(txFilter.q)}" placeholder="${t('search')}"></label>
+        ${active ? `<button class="btn soft small" id="clearF">${t('clearFilters')} (${active})</button>` : ''}
       </div>
-      ${pillsHtml(txFilter.f, ['type', 'wallet', 'account', 'cat'], ix)}
-      <label class="search">${icon('search')}<input id="q" value="${esc(txFilter.q)}" placeholder="${t('search')}"></label>
-      <div class="sum-line"><span class="income">${t('income')}: ${money(sumIn)}</span><span class="expense">${t('expense')}: ${money(sumOut)}</span></div>
-      <div id="txs">${list.length ? [...groups.entries()].map(([k, txs]) => `<div class="day-head">${fmtDate(txs[0].date, { weekday: 'long', day: 'numeric', month: 'long' })}</div><div class="list">${txs.map((tx) => txRow(ix, tx)).join('')}</div>`).join('') : `<p class="empty">${t('noTx')}</p>`}</div>
+      <div class="sum-card">
+        <div><span>${t('income')}</span><b class="income">${money(sumIn)}</b></div>
+        <div><span>${t('expense')}</span><b class="expense">${money(sumOut)}</b></div>
+        <div><span>${t('net')}</span><b class="${sumIn - sumOut < 0 ? 'expense' : 'income'}">${money(sumIn - sumOut, 'EGP', { sign: true })}</b></div>
+        <div><span>${t('txCount')}</span><b>${list.length}</b></div>
+      </div>
+      <div id="txs">${list.length ? [...groups.entries()].map(([k, txs]) => { const d = dayTotal(txs); return `<div class="day-head"><span>${fmtDate(txs[0].date, { weekday: 'long', day: 'numeric', month: 'long' })}</span>${d ? `<span class="${d < 0 ? 'expense' : 'income'}">${money(d, 'EGP', { sign: true })}</span>` : ''}</div><div class="list">${txs.map((tx) => txRow(ix, tx)).join('')}</div>`; }).join('') : `<p class="empty">${t('noTx')}</p>`}</div>
     </div>`;
 
+  root.querySelectorAll('[data-period]').forEach((b) => b.onclick = () => {
+    txFilter.period = b.dataset.period;
+    if (txFilter.period === 'month') txFilter.month = null;
+    if (txFilter.period === 'custom' && !txFilter.from) { txFilter.from = startOfMonth(); txFilter.to = null; }
+    rerender();
+  });
   root.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
     txFilter.month = new Date(m.getFullYear(), m.getMonth() + Number(b.dataset.m), 1).toISOString();
-    txListView(root, new URLSearchParams());
+    rerender();
   });
-  bindPills(root, txFilter.f, ix, () => txListView(root, new URLSearchParams()));
+  const pf = root.querySelector('#pFrom'), pt = root.querySelector('#pTo');
+  if (pf) pf.onchange = () => { txFilter.from = pf.value ? new Date(pf.value + 'T00:00').toISOString() : null; rerender(); };
+  if (pt) pt.onchange = () => { txFilter.to = pt.value ? addDays(new Date(pt.value + 'T00:00').toISOString(), 1) : null; rerender(); };
+  const cf = root.querySelector('#clearF');
+  if (cf) cf.onclick = () => { txFilter.f = newFilter(); txFilter.q = ''; rerender(); };
+  bindPills(root, txFilter.f, ix, rerender);
   const qi = root.querySelector('#q');
   let timer;
-  qi.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { txFilter.q = qi.value; txListView(root, new URLSearchParams()).then(() => { const n = root.querySelector('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250); };
+  qi.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { txFilter.q = qi.value; rerender().then(() => { const n = root.querySelector('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250); };
   bindTxRows(root, ix);
 }
 
@@ -370,6 +407,9 @@ export async function settingsView(root) {
   const ix = await getIndex();
   const hasPin = !!(await getMeta('pinHash'));
   const cfg = await getConfig();
+  // رقم النسخة من اسم الكاش بتاع الـ Service Worker (hesabaty-v0.4.2)
+  let APP_VERSION = '';
+  try { APP_VERSION = ((await caches.keys()).find((k) => k.startsWith('hesabaty-')) || '').replace('hesabaty-', ''); } catch { /* مش مهم */ }
   const st = getSyncStatus();
   const stLine = st.state === 'ok' ? t('syncOk', { time: fmtTime(st.at) }) : st.state === 'syncing' ? t('syncing') : st.state === 'offline' ? t('syncOffline') : st.state === 'error' ? `${t('syncError')}: ${st.error}` : '';
   root.innerHTML = `
@@ -407,7 +447,7 @@ export async function settingsView(root) {
       <div class="section-head"><h2>${t('backup')}</h2></div>
       <p class="muted small">${t('backupHint')}</p>
       <div class="row gap"><button class="btn soft grow" id="bk">${t('exportBackup')}</button><label class="btn ghost grow">${t('importBackup')}<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
-      <p class="muted small center">${t('appName')} · v0.1</p>
+      <p class="muted small center">${t('appName')}${APP_VERSION ? ' · ' + APP_VERSION : ''}</p>
     </div>`;
   root.querySelector('#addW').onclick = () => walletSheet(ix, null);
   bindSync(root);
@@ -623,7 +663,7 @@ export async function reportsView(root) {
 
       <div class="section-head"><h2>${t('dailySpend')}</h2><span class="muted small">${t('avgPerDay')}: ${money(Math.round(sumOut / Math.max(1, elapsed) / 100) * 100)}</span></div>
       <div class="card"><div class="dbars">${daily.map((v, i) => `<span class="dbar ${i + 1 === today.getDate() && elapsed !== days ? 'today' : ''}" style="height:${Math.max(v ? 4 : 1, (v / dMax) * 100)}%" title="${i + 1}: ${money(v)}"></span>`).join('')}</div>
-        <div class="row between muted small"><span>1</span><span>${Math.ceil(days / 2)}</span><span>${days}</span></div></div>
+        <div class="row between muted small" dir="ltr"><span>1</span><span>${Math.ceil(days / 2)}</span><span>${days}</span></div></div>
       <p class="muted small center">${t('reportsEgpNote')}</p>
     </div>`;
   root.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => { repState.month = new Date(m.getFullYear(), m.getMonth() + Number(b.dataset.m), 1).toISOString(); reportsView(root); });
