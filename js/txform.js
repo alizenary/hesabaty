@@ -1,5 +1,6 @@
 // شيت تسجيل/تعديل عملية: مصروف، دخل، أو تحويل بين حسابات
 import { save, softDelete } from './db.js';
+import { parseEntry } from './parse.js';
 import { getIndex, changed } from './store.js';
 import { categoryUsage, catPath } from './calc.js';
 import { catIcon } from './icons.js';
@@ -37,6 +38,10 @@ export async function openTxForm({ tx = null, preset = {} } = {}) {
   resetChain();
   openSheet((el, close) => {
     el.innerHTML = `
+      ${editing ? '' : `<div class="quick">
+        <input id="quick" enterkeyhint="done" autocomplete="off" placeholder="${t('quickPh')}" aria-label="${t('quickPh')}">
+        <button class="quick-mic" id="mic" type="button" aria-label="${t('voice')}">${icon('mic')}</button>
+      </div>`}
       <div class="seg" role="tablist">
         ${['expense', 'income', 'transfer'].map((ty) => `<button class="seg-btn ${s.type === ty ? 'on ' + ty : ''}" data-type="${ty}">${t(ty)}</button>`).join('')}
       </div>
@@ -52,7 +57,7 @@ export async function openTxForm({ tx = null, preset = {} } = {}) {
 
     const amt = el.querySelector('#amt');
     amt.addEventListener('input', () => { s.amountText = amt.value; });
-    if (!editing) setTimeout(() => amt.focus(), 250);
+    if (!editing && !preset.quickText && !preset.voice) setTimeout(() => amt.focus(), 250);
 
     el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => {
       if (s.type === b.dataset.type) return;
@@ -161,6 +166,65 @@ export async function openTxForm({ tx = null, preset = {} } = {}) {
     }
 
     draw();
+
+    // ---------- التسجيل بالكلام: "50 بنزين من الكاش" ----------
+    function applyParsed(text) {
+      const p = parseEntry(text, ix, { lastWalletId: last.walletId });
+      s.type = p.type;
+      if (p.amount) { s.amountText = String(p.amount); amt.value = s.amountText; }
+      if (p.type === 'transfer') {
+        if (p.accountId) s.accountId = p.accountId;
+        if (p.toAccountId) s.toAccountId = p.toAccountId;
+        s.categoryId = null; chain = [];
+      } else {
+        if (p.walletId) s.walletId = p.walletId;
+        if (p.accountId) s.accountId = p.accountId;
+        const cat = p.categoryId && ix.catById.get(p.categoryId);
+        if (cat) {
+          s.walletId = cat.walletId;
+          if (hasKids(cat)) { s.categoryId = null; chain = [cat.id]; }
+          else { s.categoryId = cat.id; resetChain(); }
+        } else { s.categoryId = null; chain = []; }
+      }
+      if (p.note) s.note = p.note;
+      if (p.yesterday) s.dateText = toLocalInput(new Date(Date.now() - 864e5).toISOString());
+      el.querySelectorAll('[data-type]').forEach((x) => { x.className = 'seg-btn' + (x.dataset.type === s.type ? ' on ' + s.type : ''); });
+      draw();
+      // البند المختار ممكن يكون في آخر السلايدر: نخليه ظاهر
+      el.querySelectorAll('.cat-card.on, .sub-chip.on').forEach((c) => c.scrollIntoView({ inline: 'center', block: 'nearest' }));
+      const missing = !p.amount ? t('quickNoAmount') : (p.type !== 'transfer' && !s.categoryId) ? t('quickNoCat') : t('quickReview');
+      toast(missing);
+    }
+
+    const quick = el.querySelector('#quick');
+    if (quick) {
+      const go = () => { const v = quick.value.trim(); if (v) applyParsed(v); };
+      quick.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); quick.blur(); } });
+      quick.addEventListener('change', go);
+      const mic = el.querySelector('#mic');
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      let rec = null;
+      const listen = () => {
+        if (!SR) { quick.focus(); toast(t('voiceKeyboard')); return; }
+        if (rec) { rec.stop(); return; }
+        try {
+          rec = new SR();
+          rec.lang = 'ar-EG'; rec.interimResults = true; rec.maxAlternatives = 1;
+          mic.classList.add('on');
+          rec.onresult = (e) => {
+            const r = e.results[e.results.length - 1];
+            quick.value = [...e.results].map((x) => x[0].transcript).join(' ');
+            if (r.isFinal) applyParsed(quick.value);
+          };
+          rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast(t('voiceDenied')); else if (e.error !== 'no-speech' && e.error !== 'aborted') { quick.focus(); toast(t('voiceKeyboard')); } };
+          rec.onend = () => { rec = null; mic.classList.remove('on'); };
+          rec.start();
+        } catch { rec = null; mic.classList.remove('on'); quick.focus(); toast(t('voiceKeyboard')); }
+      };
+      mic.onclick = listen;
+      if (preset.quickText) { quick.value = preset.quickText; applyParsed(preset.quickText); }
+      else if (preset.voice) setTimeout(listen, 300);
+    }
 
     el.querySelector('#saveBtn').onclick = async () => {
       const amount = toMinor(s.amountText);

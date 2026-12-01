@@ -28,7 +28,14 @@ async function render() {
   const [path, query] = location.hash.replace(/^#/, '').split('?');
   const parts = (path || '/').split('/').filter(Boolean);
   const params = new URLSearchParams(query || '');
-  const key = parts[0] || 'home';
+  let key = parts[0] || 'home';
+  // لينك تسجيل سريع: #/add?text=50 بنزين من الكاش  أو  #/add?voice=1
+  if (key === 'add') {
+    const preset = { quickText: params.get('text') || '', voice: params.get('voice') === '1', type: params.get('type') || undefined };
+    history.replaceState(null, '', location.pathname + '#/');
+    key = 'home';
+    setTimeout(() => openTxForm({ preset }), 50);
+  }
   drawNav(key === 'wallet' ? 'home' : key === 'cats' || key === 'accounts' ? 'settings' : key);
   const scroll = view.dataset.route === location.hash ? window.scrollY : 0;
   view.dataset.route = location.hash;
@@ -93,6 +100,12 @@ async function start() {
   // بعد ما بيانات السحابة تنزل، نضيف البنود الناقصة للمحافظ اللي جت منها
   setOnApplied(async () => { const n = await ensureExtraCategories(); changed({ local: n > 0 }); });
   window.addEventListener('hashchange', render);
+  // نص جاي من "مشاركة" في أندرويد (share target): ./?text=...
+  const shared = new URLSearchParams(location.search);
+  const sharedText = [shared.get('title'), shared.get('text')].filter(Boolean).join(' ').trim();
+  if (sharedText || shared.get('voice') === '1') {
+    history.replaceState(null, '', location.pathname + '#/add?' + new URLSearchParams(sharedText ? { text: sharedText } : { voice: '1' }));
+  }
   await render();
   startAutoSync();
   onSyncStatus((st) => { document.documentElement.dataset.sync = st.state; const d = document.querySelector('.sync-dot'); if (d) d.dataset.state = st.state; });

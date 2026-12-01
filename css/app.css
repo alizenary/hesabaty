@@ -378,3 +378,10 @@ button.pill-select { padding-inline: 12px 26px; font-size: 13px; font-weight: 60
 .sync-status[data-state="ok"] { color: var(--income); }
 .sync-status[data-state="error"] { color: var(--expense); }
 .section-head h2 .ic { vertical-align: -4px; }
+
+/* التسجيل بالكلام */
+.quick { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.quick input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px dashed var(--primary); background: var(--bg); }
+.quick-mic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: #fff; flex: none; }
+.quick-mic.on { background: #d62828; animation: micPulse 1s infinite; }
+@keyframes micPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(214,40,40,.5); } 50% { box-shadow: 0 0 0 8px rgba(214,40,40,0); } }
