@@ -59,21 +59,13 @@ function header(title, back, extra = '') {
 const syncDot = () => `<a class="sync-dot" href="#/settings" data-state="${getSyncStatus().state}" title="${t('sync')}">${icon('cloud')}</a>`;
 
 // ---------------- الرئيسية ----------------
-const homeFilter = newFilter();
-
-function filterBar(ix) {
-  return `<div class="section-head"><h2>${t('recent')}</h2></div>${pillsHtml(homeFilter, ['type', 'wallet', 'account', 'cat'], ix)}`;
-}
-
 export async function homeView(root) {
   const ix = await getIndex();
   const sm = summary(ix);
   const today = startOfDay();
   const custodies = ix.wallets.filter((w) => w.type === 'custody' && !w.archived);
   const firstRun = (await getMeta('firstRun', false)) && ix.transactions.length === 0;
-  const recent = [...ix.transactions]
-    .filter((tx) => matches(tx, homeFilter, ix))
-    .sort(byDateDesc).slice(0, 8);
+  const recent = [...ix.transactions].sort(byDateDesc).slice(0, 8);
   // التنبيه بيظهر بس لو فيه فلوس عهدة فعلاً بتغطي العجز
   const borrowed = CURRENCIES.filter((c) => sm.mine[c] < 0 && sm.custodyTotal[c] > 0);
   const personal = ix.wallets.find((w) => w.type === 'personal');
@@ -98,11 +90,10 @@ export async function homeView(root) {
         </a>`;
       }).join('')}
       <a class="total-line" href="#/accounts"><span>${t('totalWithMe')} ›</span><span>${money(sm.total.EGP)}${hasUSD(ix) ? ` · ${money(sm.total.USD, 'USD')}` : ''}</span></a>
-      ${filterBar(ix)}
+      <div class="section-head"><h2>${t('recent')}</h2></div>
       <div class="list">${recent.length ? recent.map((tx) => txRow(ix, tx)).join('') : `<p class="empty">${t('noTx')}</p>`}</div>
       <a class="see-all" href="#/tx">${t('seeAll')}</a>
     </div>`;
-  bindPills(root, homeFilter, ix, () => homeView(root));
   bindTxRows(root, ix);
 }
 
@@ -416,18 +407,20 @@ export async function settingsView(root) {
     ${header(t('settings'))}
     <div class="page">
       <div class="section-head"><h2>${icon('cloud')} ${t('sync')}</h2></div>
-      ${cfg.session ? `<div class="card sync-card">
-          <div class="row between"><span>${t('signedInAs')}</span><b dir="ltr">${esc(cfg.session.email || '')}</b></div>
-          <div class="sync-status" data-state="${st.state}">${esc(stLine)}</div>
-          <div class="row gap"><button class="btn soft grow" id="syncNow">${t('syncNow')}</button><button class="btn ghost" id="signOut">${t('signOut')}</button></div>
-        </div>` : `<div class="card sync-card">
+      <details class="card sync-card">
+        <summary class="sync-sum">
+          <span class="sync-led" data-state="${cfg.session ? st.state : 'off'}"></span>
+          <span class="grow">${cfg.session ? `<b>${esc(stLine || t('syncOn'))}</b><span class="muted small" dir="ltr">${esc(cfg.session.email || '')}</span>` : `<b>${t('syncOffTitle')}</b><span class="muted small">${t('syncOffSub')}</span>`}</span>
+          ${icon(state.lang === 'ar' ? 'back' : 'chev')}
+        </summary>
+        ${cfg.session ? `<div class="row gap"><button class="btn soft grow" id="syncNow">${t('syncNow')}</button><button class="btn ghost" id="signOut">${t('signOut')}</button></div>` : `
           <p class="muted small">${t('syncHint')}</p>
           <label class="field"><span>Supabase URL</span><input id="sUrl" dir="ltr" value="${esc(cfg.url)}" placeholder="https://xxxx.supabase.co"></label>
           <label class="field"><span>Anon key</span><input id="sKey" dir="ltr" value="${esc(cfg.key)}" placeholder="eyJ..."></label>
           <label class="field"><span>${t('email')}</span><input id="sEmail" type="email" dir="ltr" autocomplete="username"></label>
           <label class="field"><span>${t('password')}</span><input id="sPass" type="password" dir="ltr" autocomplete="current-password"></label>
-          <div class="row gap"><button class="btn primary grow" id="sIn">${t('signIn')}</button><button class="btn soft grow" id="sUp">${t('signUp')}</button></div>
-        </div>`}
+          <div class="row gap"><button class="btn primary grow" id="sIn">${t('signIn')}</button><button class="btn soft grow" id="sUp">${t('signUp')}</button></div>`}
+      </details>
 
       <div class="section-head"><h2>${t('custodies')}</h2><button class="btn small soft" id="addW">${icon('plus')} ${t('addCustody')}</button></div>
       <div class="list">${ix.wallets.filter((w) => w.type === 'custody').map((w) => `
@@ -486,18 +479,24 @@ function pinSetup() {
 // ---------------- البنود ----------------
 const catTab = { kind: 'expense' };
 
+const catOpen = new Set();
 export async function categoriesView(root, walletId) {
   const ix = await getIndex();
   const w = ix.walletById.get(walletId);
   if (!w) { location.hash = '#/settings'; return; }
   const cats = ix.categories.filter((c) => c.walletId === walletId && c.kind === catTab.kind);
   const children = (pid) => cats.filter((c) => (c.parentId || null) === pid).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  const renderNode = (c, depth) => `
-    <div class="cat-row ${c.archived ? 'dim' : ''}" style="--d:${depth}">
-      <span class="cat-row-ic">${catIcon(c)}</span><span class="grow">${esc(catName(c))}${c.system ? ` <span class="muted small">(${t('system')})</span>` : ''}</span>
+  // البنود الرئيسية مقفولة، وبتتفتح لما تدوس عليها
+  const renderNode = (c, depth) => {
+    const kids = children(c.id);
+    const open = catOpen.has(c.id);
+    return `
+    <div class="cat-row ${c.archived ? 'dim' : ''} ${depth === 0 && kids.length ? 'has-kids' : ''}" style="--d:${depth}">
+      <span class="cat-row-ic">${catIcon(c)}</span><span class="grow" ${depth === 0 && kids.length ? `data-toggle="${c.id}" role="button"` : ''}>${esc(catName(c))}${c.system ? ` <span class="muted small">(${t('system')})</span>` : ''}${depth === 0 && kids.length ? ` <span class="kids-count">${kids.length} <span class="tw ${open ? 'open' : ''}">▾</span></span>` : ''}</span>
       ${(() => { const sib = children(c.parentId || null); const i = sib.indexOf(c); return `<button class="mini-btn" data-cmv="${c.id}" data-dirn="-1" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button><button class="mini-btn" data-cmv="${c.id}" data-dirn="1" ${i === sib.length - 1 ? 'disabled' : ''}>${icon('down')}</button>`; })()}
       ${c.system ? '' : `${depth === 0 ? `<button class="btn small ghost" data-addc="${c.id}" title="${t('addSub')}">${icon('plus')}</button>` : ''}<button class="btn small ghost" data-editc="${c.id}">${icon('edit')}</button>`}
-    </div>${children(c.id).map((ch) => renderNode(ch, depth + 1)).join('')}`;
+    </div>${open ? kids.map((ch) => renderNode(ch, depth + 1)).join('') : ''}`;
+  };
 
   root.innerHTML = `
     ${header(`${t('categories')} · ${walletName(w)}`, '#/settings')}
@@ -507,8 +506,9 @@ export async function categoriesView(root, walletId) {
       <div class="cat-tree">${children(null).map((c) => renderNode(c, 0)).join('')}</div>
     </div>`;
   root.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => { catTab.kind = b.dataset.k; categoriesView(root, walletId); });
+  root.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = () => { const id = b.dataset.toggle; catOpen.has(id) ? catOpen.delete(id) : catOpen.add(id); categoriesView(root, walletId); });
   root.querySelector('#addTop').onclick = () => categorySheet(ix, { walletId, kind: catTab.kind, parentId: null });
-  root.querySelectorAll('[data-addc]').forEach((b) => b.onclick = () => categorySheet(ix, { walletId, kind: catTab.kind, parentId: b.dataset.addc }));
+  root.querySelectorAll('[data-addc]').forEach((b) => b.onclick = () => { catOpen.add(b.dataset.addc); categorySheet(ix, { walletId, kind: catTab.kind, parentId: b.dataset.addc }); });
   root.querySelectorAll('[data-editc]').forEach((b) => b.onclick = () => categorySheet(ix, ix.catById.get(b.dataset.editc)));
   root.querySelectorAll('[data-cmv]').forEach((b) => b.onclick = async () => {
     const c = ix.catById.get(b.dataset.cmv);
@@ -655,11 +655,11 @@ export async function reportsView(root) {
       <div class="section-head"><h2>${t('incomeByCat')}</h2></div>
       <div class="card rep-card">${catBlock('income', sumIn || 1)}</div>
 
-      <div class="section-head"><h2>${t('monthlyCompare')}</h2></div>
+      ${months.filter((x) => x.in || x.out).length >= 2 ? `<div class="section-head"><h2>${t('monthlyCompare')}</h2></div>
       <div class="card">
         <div class="vbars">${months.map((x) => `<div class="vcol ${x.current ? 'cur' : ''}"><div class="vpair"><span class="vbar income" style="height:${(x.in / mMax) * 100}%" title="${money(x.in)}"></span><span class="vbar expense" style="height:${(x.out / mMax) * 100}%" title="${money(x.out)}"></span></div><span class="vlabel">${x.label}</span></div>`).join('')}</div>
         <div class="legend"><span><i class="lg income"></i>${t('dir_in')}</span><span><i class="lg expense"></i>${t('dir_out')}</span></div>
-      </div>
+      </div>` : ''}
 
       <div class="section-head"><h2>${t('dailySpend')}</h2><span class="muted small">${t('avgPerDay')}: ${money(Math.round(sumOut / Math.max(1, elapsed) / 100) * 100)}</span></div>
       <div class="card"><div class="dbars">${daily.map((v, i) => `<span class="dbar ${i + 1 === today.getDate() && elapsed !== days ? 'today' : ''}" style="height:${Math.max(v ? 4 : 1, (v / dMax) * 100)}%" title="${i + 1}: ${money(v)}"></span>`).join('')}</div>

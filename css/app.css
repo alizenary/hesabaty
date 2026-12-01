@@ -407,3 +407,22 @@ button.pill-select { padding-inline: 12px 26px; font-size: 13px; font-weight: 60
 .row.gap > .btn.grow .ic { width: 18px; height: 18px; }
 .period-row.scroll { overflow: visible; }
 .period-row .chip { flex: 1 1 auto; padding: 0 6px; font-size: 12.5px; }
+
+/* كارت المزامنة المختصر */
+.sync-card > summary { list-style: none; cursor: pointer; }
+.sync-card > summary::-webkit-details-marker { display: none; }
+.sync-sum { display: flex; align-items: center; gap: 10px; }
+.sync-sum .grow { display: flex; flex-direction: column; min-width: 0; }
+.sync-sum .grow .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-sum > .ic { transition: transform .15s; opacity: .5; }
+.sync-card[open] .sync-sum > .ic { transform: rotate(-90deg); }
+.sync-card[open] .sync-sum { margin-bottom: 12px; }
+.sync-sum .sync-led { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.sync-sum .sync-led[data-state="ok"] { background: var(--income); }
+.sync-sum .sync-led[data-state="syncing"] { background: #e9a23b; }
+.sync-sum .sync-led[data-state="error"] { background: var(--expense); }
+/* البنود القابلة للفتح */
+.cat-row.has-kids [data-toggle] { cursor: pointer; font-weight: 700; }
+.kids-count { font-size: 12px; color: var(--muted); font-weight: 600; margin-inline-start: 4px; white-space: nowrap; }
+.kids-count .tw { display: inline-block; transition: transform .15s; }
+.kids-count .tw.open { transform: rotate(180deg); }
