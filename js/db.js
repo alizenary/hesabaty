@@ -183,7 +183,7 @@ const EXTRA_CATS = {
   personal: { expense: [
     { key: 'advances', ar: 'سلف', en: 'Advances', icon: '🤝', parent: ['Other', 'أخرى'] },
     { key: 'road', ar: 'مصروفات طريق', en: 'Road expenses', icon: '🛣️', parent: ['Transport', 'المواصلات'] },
-    { key: 'donation', ar: 'تبرع', en: 'Donation', icon: '🤲', parent: ['Occasions', 'مناسبات'], after: ['Charity', 'صدقات'] },
+    { key: 'donation', ar: 'تبرع', en: 'Donation', icon: '🤲', parent: ['Other', 'أخرى'] },
   ] },
   custody: { expense: [
     { key: 'advances', ar: 'سلف', en: 'Advances', icon: '🤝', nextTo: ['salar', 'wage', 'مرتب', 'رواتب', 'راتب', 'اجور'], fallback: ['General & admin', 'مصروفات إدارية وعمومية'] },
