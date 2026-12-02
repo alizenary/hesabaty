@@ -426,3 +426,18 @@ button.pill-select { padding-inline: 12px 26px; font-size: 13px; font-weight: 60
 .kids-count { font-size: 12px; color: var(--muted); font-weight: 600; margin-inline-start: 4px; white-space: nowrap; }
 .kids-count .tw { display: inline-block; transition: transform .15s; }
 .kids-count .tw.open { transform: rotate(180deg); }
+
+.refresh-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; margin-top: 8px; }
+.refresh-row .grow { display: flex; flex-direction: column; }
+.refresh-row > .ic { color: var(--primary); }
+
+/* المساعد */
+.asst { background: var(--primary-soft); border: 1px solid var(--primary); border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+.asst[hidden] { display: none; }
+.asst-q { display: flex; align-items: flex-start; gap: 8px; font-weight: 700; font-size: 15px; }
+.asst-q > span:nth-child(2) { flex: 1; }
+.asst-ic { font-size: 18px; line-height: 1.2; }
+.asst-x { color: var(--muted); font-size: 14px; padding: 0 4px; }
+.asst-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.asst-chips .chip { background: var(--card); }
+.asst-chips .primary-chip { background: var(--primary); color: #fff; border-color: var(--primary); }

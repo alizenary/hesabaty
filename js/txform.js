@@ -1,6 +1,6 @@
 // شيت تسجيل/تعديل عملية: مصروف، دخل، أو تحويل بين حسابات
 import { save, softDelete } from './db.js';
-import { parseEntry } from './parse.js';
+import { parseEntry, yesNo } from './parse.js';
 import { getIndex, changed } from './store.js';
 import { categoryUsage, catPath } from './calc.js';
 import { catIcon } from './icons.js';
@@ -41,7 +41,7 @@ export async function openTxForm({ tx = null, preset = {} } = {}) {
       ${editing ? '' : `<div class="quick">
         <input id="quick" enterkeyhint="done" autocomplete="off" placeholder="${t('quickPh')}" aria-label="${t('quickPh')}">
         <button class="quick-mic" id="mic" type="button" aria-label="${t('voice')}">${icon('mic')}</button>
-      </div>`}
+      </div><div class="asst" id="asst" hidden></div>`}
       <div class="seg" role="tablist">
         ${['expense', 'income', 'transfer'].map((ty) => `<button class="seg-btn ${s.type === ty ? 'on ' + ty : ''}" data-type="${ty}">${t(ty)}</button>`).join('')}
       </div>
@@ -167,63 +167,232 @@ export async function openTxForm({ tx = null, preset = {} } = {}) {
 
     draw();
 
-    // ---------- التسجيل بالكلام: "50 بنزين من الكاش" ----------
-    function applyParsed(text) {
-      const p = parseEntry(text, ix, { lastWalletId: last.walletId });
-      s.type = p.type;
-      if (p.amount) { s.amountText = String(p.amount); amt.value = s.amountText; }
-      if (p.type === 'transfer') {
-        if (p.accountId) s.accountId = p.accountId;
-        if (p.toAccountId) s.toAccountId = p.toAccountId;
-        s.categoryId = null; chain = [];
-      } else {
-        if (p.walletId) s.walletId = p.walletId;
-        if (p.accountId) s.accountId = p.accountId;
-        const cat = p.categoryId && ix.catById.get(p.categoryId);
-        if (cat) {
-          s.walletId = cat.walletId;
-          if (hasKids(cat)) { s.categoryId = null; chain = [cat.id]; }
-          else { s.categoryId = cat.id; resetChain(); }
-        } else { s.categoryId = null; chain = []; }
-      }
-      if (p.note) s.note = p.note;
-      if (p.yesterday) s.dateText = toLocalInput(new Date(Date.now() - 864e5).toISOString());
-      el.querySelectorAll('[data-type]').forEach((x) => { x.className = 'seg-btn' + (x.dataset.type === s.type ? ' on ' + s.type : ''); });
-      draw();
-      // البند المختار ممكن يكون في آخر السلايدر: نخليه ظاهر
-      el.querySelectorAll('.cat-card.on, .sub-chip.on').forEach((c) => c.scrollIntoView({ inline: 'center', block: 'nearest' }));
-      const missing = !p.amount ? t('quickNoAmount') : (p.type !== 'transfer' && !s.categoryId) ? t('quickNoCat') : t('quickReview');
-      toast(missing);
+    // ---------- المساعد: بيفهم الجملة، ولو فيه حاجة ناقصة بيسألك عليها ----------
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const quick = el.querySelector('#quick');
+    const mic = el.querySelector('#mic');
+    const asstBox = el.querySelector('#asst');
+    const asst = { on: false, voice: false, slot: null, said: {}, ambiguous: false };
+    let rec = null, recWanted = false, silenceTimer = null, finalText = '', interimText = '';
+
+    const alive = () => el.isConnected;
+    const stopAll = () => { recWanted = false; clearTimeout(silenceTimer); try { rec?.stop(); } catch { /* */ } try { speechSynthesis.cancel(); } catch { /* */ } };
+    const watchdog = setInterval(() => { if (!alive()) { stopAll(); clearInterval(watchdog); } }, 500);
+
+    // ----- الكلام بصوت (لو الموبايل فيه صوت عربي) -----
+    function speak(text) {
+      return new Promise((res) => {
+        if (!asst.voice || !window.speechSynthesis) return res();
+        try {
+          speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          const voices = speechSynthesis.getVoices();
+          const v = voices.find((x) => /^ar[-_]EG/i.test(x.lang)) || voices.find((x) => /^ar/i.test(x.lang));
+          if (v) u.voice = v;
+          u.lang = v?.lang || 'ar-EG'; u.rate = 1.05;
+          u.onend = () => res(); u.onerror = () => res();
+          speechSynthesis.speak(u);
+          setTimeout(res, 6000); // احتياطي لو onend ما اشتغلش
+        } catch { res(); }
+      });
     }
 
-    const quick = el.querySelector('#quick');
-    if (quick) {
-      const go = () => { const v = quick.value.trim(); if (v) applyParsed(v); };
-      quick.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); quick.blur(); } });
-      quick.addEventListener('change', go);
-      const mic = el.querySelector('#mic');
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      let rec = null;
-      const listen = () => {
-        if (!SR) { quick.focus(); toast(t('voiceKeyboard')); return; }
-        if (rec) { rec.stop(); return; }
-        try {
-          rec = new SR();
-          rec.lang = 'ar-EG'; rec.interimResults = true; rec.maxAlternatives = 1;
-          mic.classList.add('on');
-          rec.onresult = (e) => {
-            const r = e.results[e.results.length - 1];
-            quick.value = [...e.results].map((x) => x[0].transcript).join(' ');
-            if (r.isFinal) applyParsed(quick.value);
-          };
-          rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast(t('voiceDenied')); else if (e.error !== 'no-speech' && e.error !== 'aborted') { quick.focus(); toast(t('voiceKeyboard')); } };
-          rec.onend = () => { rec = null; mic.classList.remove('on'); };
-          rec.start();
-        } catch { rec = null; mic.classList.remove('on'); quick.focus(); toast(t('voiceKeyboard')); }
+    // ----- السماع: بيكمّل لحد ما تسكت ثانيتين ونص، أو تدوس على المايك -----
+    let session = 0, currentFinish = null;
+    function listen(onDone) {
+      if (!SR) { quick.focus(); toast(t('voiceKeyboard')); return; }
+      stopAll();
+      const my = ++session; // أي جلسة سماع قديمة بتتجاهل نفسها
+      finalText = ''; interimText = '';
+      recWanted = true;
+      mic.classList.add('on');
+      const finish = () => {
+        if (my !== session || !recWanted) return;
+        recWanted = false; currentFinish = null; clearTimeout(silenceTimer);
+        try { rec?.stop(); } catch { /* */ }
+        mic.classList.remove('on');
+        const text = (finalText + ' ' + interimText).trim();
+        if (text && alive()) onDone(text);
       };
-      mic.onclick = listen;
-      if (preset.quickText) { quick.value = preset.quickText; applyParsed(preset.quickText); }
-      else if (preset.voice) setTimeout(listen, 300);
+      currentFinish = finish;
+      const armSilence = (ms) => { clearTimeout(silenceTimer); silenceTimer = setTimeout(finish, ms); };
+      const start = (base) => {
+        try {
+          const r = new SR();
+          rec = r;
+          r.lang = 'ar-EG'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+          r.onresult = (e) => {
+            if (my !== session) return;
+            let fin = '', inter = '';
+            for (let i = 0; i < e.results.length; i++) (e.results[i].isFinal ? (fin += e.results[i][0].transcript + ' ') : (inter += e.results[i][0].transcript + ' '));
+            // لو السماع اتقفل واتفتح تاني، الكلام الجديد بيتضاف على اللي قبله
+            interimText = inter.trim();
+            if (fin.trim()) finalText = (base + ' ' + fin.trim()).trim();
+            quick.value = (finalText + ' ' + interimText).trim();
+            armSilence(2500);
+          };
+          r.onerror = (e) => {
+            if (my !== session) return;
+            if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { recWanted = false; currentFinish = null; mic.classList.remove('on'); toast(t('voiceDenied')); }
+          };
+          // بعض الموبايلات بتقفل السماع لوحدها بعد شوية: نفتحه تاني طول ما انت لسه بتتكلم
+          r.onend = () => {
+            if (my !== session) return;
+            if (recWanted && alive()) { if (interimText) { finalText = (finalText + ' ' + interimText).trim(); interimText = ''; } start(finalText); }
+            else mic.classList.remove('on');
+          };
+          r.start();
+        } catch { recWanted = false; currentFinish = null; mic.classList.remove('on'); quick.focus(); toast(t('voiceKeyboard')); }
+      };
+      start('');
+      armSilence(7000); // لو ما قلتش حاجة خالص
+    }
+
+    // ----- دمج اللي اتفهم في الشيت -----
+    function applyParsed(p, { only = null } = {}) {
+      const want = (k) => !only || only.includes(k);
+      if (want('type') && p.type && (!only || p.type !== 'expense')) s.type = p.type;
+      if (want('amount') && p.amount) { s.amountText = String(p.amount); amt.value = s.amountText; }
+      if (s.type === 'transfer') {
+        if (want('account') && p.accountId) { s.accountId = p.accountId; asst.said.account = true; }
+        if (want('account') && p.toAccountId) { s.toAccountId = p.toAccountId; asst.said.to = true; }
+        s.categoryId = null; chain = [];
+      } else {
+        if (want('wallet') && p.walletExplicit) { s.walletId = p.walletId; asst.said.wallet = true; }
+        if (want('account') && p.accountId) { s.accountId = p.accountId; asst.said.account = true; }
+        const cat = want('cat') && p.categoryId && ix.catById.get(p.categoryId);
+        if (cat) {
+          if (s.walletId !== cat.walletId) s.walletId = cat.walletId;
+          if (hasKids(cat)) { s.categoryId = null; chain = [cat.id]; } else { s.categoryId = cat.id; resetChain(); }
+          asst.ambiguous = !!p.walletAmbiguous && !asst.said.wallet;
+        }
+      }
+      if (want('note') && p.note && !only) s.note = p.note;
+      if (want('date') && p.yesterday) s.dateText = toLocalInput(new Date(Date.now() - 864e5).toISOString());
+      el.querySelectorAll('[data-type]').forEach((x) => { x.className = 'seg-btn' + (x.dataset.type === s.type ? ' on ' + s.type : ''); });
+      draw();
+      el.querySelectorAll('.cat-card.on, .sub-chip.on').forEach((c) => c.scrollIntoView({ inline: 'center', block: 'nearest' }));
+    }
+
+    // ----- الأسئلة -----
+    const accChips = (exclude) => activeAccounts.filter((a) => a.id !== exclude).map((a) => ({ v: a.id, label: accName(a) }));
+    function topCats() {
+      const roots = childrenOf(null);
+      const score = (c) => (usage.get(c.id) || 0) + visibleCats().filter((x) => x.parentId === c.id).reduce((n, x) => n + (usage.get(x.id) || 0), 0);
+      return [...roots].sort((a, b) => score(b) - score(a)).slice(0, 8).map((c) => ({ v: c.id, label: `${catIcon(c)} ${catName(c)}` }));
+    }
+    function summaryLine() {
+      const a = ix.accountById.get(s.accountId);
+      if (s.type === 'transfer') return t('asstSumTransfer', { amt: s.amountText, from: accName(a), to: accName(ix.accountById.get(s.toAccountId)) });
+      const c = ix.catById.get(s.categoryId);
+      return t(s.type === 'income' ? 'asstSumIncome' : 'asstSumExpense', { amt: s.amountText, cat: catName(c), acc: accName(a), wallet: walletName(ix.walletById.get(s.walletId)) });
+    }
+
+    function nextQuestion() {
+      if (!alive() || !asst.on) return;
+      if (!(toMinor(s.amountText) > 0)) return ask('amount', t('askAmount'), []);
+      if (s.type === 'transfer') {
+        if (!s.accountId || !asst.said.account) return ask('from', t('askFrom'), accChips(s.toAccountId));
+        if (!s.toAccountId) return ask('to', t('askTo'), accChips(s.accountId));
+      } else {
+        if (asst.ambiguous) return ask('wallet', t('askWallet'), activeWallets.map((w) => ({ v: w.id, label: walletName(w), color: w.color })));
+        if (!s.categoryId && chain[0]) {
+          const main = ix.catById.get(chain[0]);
+          return ask('sub', t('askSub', { cat: catName(main) }), childrenOf(main.id).map((c) => ({ v: c.id, label: `${catIcon(c)} ${catName(c)}` })));
+        }
+        if (!s.categoryId) return ask('cat', t('askCat'), topCats());
+        if (!asst.said.account) return ask('account', t(s.type === 'income' ? 'askAccountIn' : 'askAccount'), [...accChips(null)].sort((a, b) => (b.v === s.accountId) - (a.v === s.accountId)));
+      }
+      return ask('confirm', summaryLine() + ' ' + t('askSave'), [{ v: 'yes', label: '✓ ' + t('save'), primary: true }, { v: 'no', label: t('asstEdit') }]);
+    }
+
+    function ask(slot, text, chips) {
+      asst.slot = slot;
+      asstBox.hidden = false;
+      asstBox.innerHTML = `<div class="asst-q"><span class="asst-ic">🤖</span><span>${esc(text)}</span><button class="asst-x" aria-label="close">✕</button></div>
+        ${chips.length ? `<div class="asst-chips">${chips.map((c) => `<button class="chip small ${c.primary ? 'primary-chip' : ''}" data-av="${c.v}" ${c.color ? `style="--c:${c.color}"` : ''}>${esc(c.label)}</button>`).join('')}</div>` : ''}`;
+      asstBox.querySelectorAll('[data-av]').forEach((b) => b.onclick = () => { stopAll(); answer(slot, null, b.dataset.av); });
+      asstBox.querySelector('.asst-x').onclick = endAssistant;
+      if (slot === 'amount') setTimeout(() => amt.focus(), 50);
+      speak(text).then(() => { if (asst.voice && alive() && asst.slot === slot) listen((said) => answer(slot, said, null)); });
+    }
+
+    function endAssistant() { asst.on = false; asst.slot = null; stopAll(); asstBox.hidden = true; asstBox.innerHTML = ''; }
+
+    function answer(slot, text, value) {
+      if (!alive()) return;
+      const retry = (msg) => { toast(msg); nextQuestion(); };
+      if (slot === 'confirm') {
+        if (value) { endAssistant(); if (value === 'yes') el.querySelector('#saveBtn').click(); return; }
+        // "لا من البنك" أو "خليها 300": تصحيح، مش رفض
+        const p = parseEntry(text, ix, { lastWalletId: last.walletId });
+        if (p.amount || p.accountId || p.toAccountId || p.categoryId || p.walletExplicit) {
+          applyParsed(p, { only: ['amount', 'account', 'cat', 'wallet'] });
+          return nextQuestion();
+        }
+        const yes = yesNo(text);
+        if (yes === true) { endAssistant(); el.querySelector('#saveBtn').click(); return; }
+        if (yes === false) { endAssistant(); return; }
+        return nextQuestion();
+      }
+      if (value) {
+        if (slot === 'from' || slot === 'account') { s.accountId = value; asst.said.account = true; }
+        else if (slot === 'to') s.toAccountId = value;
+        else if (slot === 'wallet') {
+          // نفس البند بس في المحفظة التانية
+          const cur = ix.catById.get(s.categoryId || chain[0]);
+          s.walletId = value; asst.said.wallet = true; asst.ambiguous = false;
+          const twin = cur && visibleCats().find((c) => c.nameAr === cur.nameAr);
+          if (twin) { if (hasKids(twin)) { s.categoryId = null; chain = [twin.id]; } else { s.categoryId = twin.id; resetChain(); } } else { s.categoryId = null; chain = []; }
+        } else if (slot === 'cat' || slot === 'sub') {
+          const c = ix.catById.get(value);
+          if (hasKids(c)) { s.categoryId = null; chain = [c.id]; } else { s.categoryId = c.id; resetChain(); }
+        }
+        draw();
+        return nextQuestion();
+      }
+      // إجابة بالكلام
+      if (slot === 'amount') {
+        const p = parseEntry(text, ix, { lastWalletId: last.walletId });
+        if (!p.amount) return retry(t('asstNoAmount'));
+        applyParsed(p, { only: ['amount', 'account', 'cat'] });
+      } else if (slot === 'from' || slot === 'to' || slot === 'account') {
+        const p = parseEntry(text, ix);
+        const id = p.accountId || p.toAccountId;
+        if (!id) return retry(t('asstNoAccount'));
+        if (slot === 'to') s.toAccountId = id; else { s.accountId = id; asst.said.account = true; }
+        draw();
+      } else if (slot === 'wallet') {
+        const p = parseEntry(text, ix);
+        if (!p.walletExplicit) return retry(t('askWallet'));
+        return answer('wallet', null, p.walletId);
+      } else if (slot === 'cat' || slot === 'sub') {
+        const ids = slot === 'sub' ? childrenOf(chain[0]).map((c) => c.id) : null;
+        const p = parseEntry(text, ix, { walletId: s.walletId, kind: s.type, catIds: ids });
+        if (!p.categoryId) return retry(t('asstNoCat'));
+        return answer(slot, null, p.categoryId);
+      }
+      nextQuestion();
+    }
+
+    function startFrom(text, { voice }) {
+      asst.on = true; asst.voice = voice; asst.said = {};
+      applyParsed(parseEntry(text, ix, { lastWalletId: last.walletId }));
+      nextQuestion();
+    }
+
+    if (quick) {
+      quick.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); quick.blur(); } });
+      quick.addEventListener('change', () => { const v = quick.value.trim(); if (v && !recWanted) startFrom(v, { voice: false }); });
+      mic.onclick = () => {
+        // أول ضغطة على الآيفون لازم تشغّل الصوت عشان يسمح للمساعد يتكلم بعدين
+        try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* */ }
+        if (recWanted && currentFinish) return currentFinish(); // دوست وانت بتتكلم = خلصت
+        if (asst.on && asst.slot) { asst.voice = true; const slot = asst.slot; return listen((text) => answer(slot, text, null)); }
+        listen((text) => startFrom(text, { voice: true }));
+      };
+      if (preset.quickText) { quick.value = preset.quickText; startFrom(preset.quickText, { voice: false }); }
+      else if (preset.voice) setTimeout(() => mic.click(), 300);
     }
 
     el.querySelector('#saveBtn').onclick = async () => {
@@ -251,6 +420,7 @@ export async function openTxForm({ tx = null, preset = {} } = {}) {
       }
       writeLast({ accountId: s.accountId });
       await save('transactions', row);
+      try { stopAll(); } catch { /* */ }
       close();
       toast(editing ? t('updated') : t('saved'));
       await changed();

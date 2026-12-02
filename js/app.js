@@ -107,6 +107,8 @@ async function start() {
     history.replaceState(null, '', location.pathname + '#/add?' + new URLSearchParams(sharedText ? { text: sharedText } : { voice: '1' }));
   }
   await render();
+  window.__appReady = true;
+  if (/[?&]v=\d/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);
   startAutoSync();
   onSyncStatus((st) => { document.documentElement.dataset.sync = st.state; const d = document.querySelector('.sync-dot'); if (d) d.dataset.state = st.state; });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

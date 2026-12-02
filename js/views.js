@@ -421,6 +421,7 @@ export async function settingsView(root) {
           <label class="field"><span>${t('password')}</span><input id="sPass" type="password" dir="ltr" autocomplete="current-password"></label>
           <div class="row gap"><button class="btn primary grow" id="sIn">${t('signIn')}</button><button class="btn soft grow" id="sUp">${t('signUp')}</button></div>`}
       </details>
+      <button class="set-row card refresh-row" id="hardReset">${icon('refresh')}<span class="grow"><b>${t('refreshApp')}</b><span class="muted small">${t('refreshAppSub')}</span></span></button>
 
       <div class="section-head"><h2>${t('custodies')}</h2><button class="btn small soft" id="addW">${icon('plus')} ${t('addCustody')}</button></div>
       <div class="list">${ix.wallets.filter((w) => w.type === 'custody').map((w) => `
@@ -443,6 +444,12 @@ export async function settingsView(root) {
       <p class="muted small center">${t('appName')}${APP_VERSION ? ' · ' + APP_VERSION : ''}</p>
     </div>`;
   root.querySelector('#addW').onclick = () => walletSheet(ix, null);
+  root.querySelector('#hardReset').onclick = async () => {
+    // نزامن الأول عشان ما يضيعش أي تعديل لسه ما اترفعش
+    try { if (cfg.session) await syncNow(); } catch { /* نكمل */ }
+    toast(t('refreshing'));
+    setTimeout(() => (window.__hardReset ? window.__hardReset() : location.reload()), 300);
+  };
   bindSync(root);
   root.querySelectorAll('[data-editw]').forEach((b) => b.onclick = () => walletSheet(ix, ix.walletById.get(b.dataset.editw)));
   root.querySelectorAll('[data-lang]').forEach((b) => b.onclick = async () => { await setMeta('lang', b.dataset.lang); setLang(b.dataset.lang); await changed(); });

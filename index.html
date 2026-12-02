@@ -16,6 +16,36 @@
 </head>
 <body>
   <div id="app"></div>
+  <!-- إنقاذ: لو التطبيق ما حمّلش خلال 8 ثواني يظهر زرار يمسح النسخة المحفوظة ويحمّل من جديد (البيانات ما بتتمسحش) -->
+  <script>
+  (function () {
+    function hardReset() {
+      var go = function () { location.replace(location.pathname + '?v=' + Date.now() + '#/'); };
+      var jobs = [];
+      try {
+        if ('serviceWorker' in navigator) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+        if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+      } catch (e) { /* نكمل */ }
+      Promise.all(jobs).then(go, go);
+      setTimeout(go, 3000);
+    }
+    window.__hardReset = hardReset;
+    if (/[?&]reset=1/.test(location.search)) { hardReset(); return; }
+    var errs = [];
+    window.addEventListener('error', function (e) { errs.push((e.message || 'error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
+    window.addEventListener('unhandledrejection', function (e) { errs.push(String(e.reason && e.reason.message || e.reason)); });
+    setTimeout(function () {
+      if (window.__appReady) return;
+      var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;padding:24px;text-align:center;background:#f6f5f2;color:#222;font-family:system-ui,sans-serif';
+      d.innerHTML = '<b style="font-size:18px">التطبيق مش راضي يحمّل</b><span>دوس الزرار ده يحمّل آخر نسخة. بياناتك مش هتتمسح.</span>' +
+        '<button style="font-size:17px;padding:12px 22px;border-radius:12px;border:0;background:#0f766e;color:#fff">حمّل من جديد</button>' +
+        (errs.length ? '<small dir="ltr" style="color:#888;word-break:break-all">' + errs.slice(0, 3).join('<br>').replace(/</g, '&lt;') + '</small>' : '');
+      d.querySelector('button').onclick = hardReset;
+      document.body.appendChild(d);
+    }, 8000);
+  })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

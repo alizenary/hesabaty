@@ -182,14 +182,15 @@ function bestMatch(items, nameOf, tokens, used, stop) {
 // ---------- الدالة الأساسية ----------
 // بترجع: { type, amount, walletId, categoryId, accountId, toAccountId, note, yesterday }
 // أي حاجة ما اتفهمتش بترجع null، والشيت بيسيب قيمتها الافتراضية.
-export function parseEntry(text, ix, { lastWalletId = null } = {}) {
+// options: lastWalletId، و walletId/kind/catIds لو عايزين ندوّر في بنود معينة بس (لما المساعد يسأل "على أنهي بند؟")
+export function parseEntry(text, ix, { lastWalletId = null, walletId = null, kind = null, catIds = null } = {}) {
   const original = String(text || '').trim();
   const norm = normalize(original);
   const tokens = norm.split(' ').filter(Boolean);
   const origTokens = original.replace(/[،,؛;:!?؟"'()\[\]{}«»\-–—_/\\|]+/g, ' ').split(/\s+/).filter(Boolean);
   const sameShape = origTokens.length === tokens.length;
   const used = new Set();
-  const out = { type: null, amount: null, walletId: null, categoryId: null, accountId: null, toAccountId: null, note: '', yesterday: false };
+  const out = { walletExplicit: false, walletAmbiguous: false, type: null, amount: null, walletId: null, categoryId: null, accountId: null, toAccountId: null, note: '', yesterday: false };
 
   const markWord = (list) => { let hit = false; tokens.forEach((w, i) => { if (list.includes(w)) { used.add(i); hit = true; } }); return hit; };
 
@@ -214,6 +215,9 @@ export function parseEntry(text, ix, { lastWalletId = null } = {}) {
   if (namedCustody && namedCustody.score >= 8) { out.walletId = namedCustody.item.id; namedCustody.hits.forEach((i) => used.add(i)); markWord(CUSTODY_WORDS); }
   else if (markWord(CUSTODY_WORDS) && custody.length) out.walletId = (custody.find((w) => w.id === lastWalletId) || custody[0]).id;
   else if (markWord(PERSONAL_WORDS) && personal) out.walletId = personal.id;
+  out.walletExplicit = !!out.walletId;
+  if (walletId) out.walletId = walletId;
+  if (kind) out.type = kind;
 
   // الحسابات
   const accounts = ix.accounts.filter((a) => !a.archived);
@@ -246,7 +250,7 @@ export function parseEntry(text, ix, { lastWalletId = null } = {}) {
   if (out.type !== 'transfer') {
     const kinds = out.type ? [out.type] : ['expense', 'income'];
     const cats = ix.categories.filter((c) => !c.archived && kinds.includes(c.kind) && !String(c.system || '').startsWith('adjust')
-      && (!out.walletId || c.walletId === out.walletId));
+      && (!out.walletId || c.walletId === out.walletId) && (!catIds || catIds.includes(c.id)));
     const prefWallet = out.walletId || lastWalletId || personal?.id;
     const scored = cats.map((c) => ({ ...c, bonus: (c.walletId === prefWallet ? 1 : 0) + (c.kind === 'expense' ? 0.5 : 0) + (c.parentId ? 0.25 : 0) }));
     const names = (c) => {
@@ -260,7 +264,12 @@ export function parseEntry(text, ix, { lastWalletId = null } = {}) {
       m.hits.forEach((i) => used.add(i));
       // باقي كلمات نفس البند (مثلاً "مصروفات طريق ... كارتة") ما تروحش للوصف
       for (const name of names(m.item)) scoreName(name, tokens, used, CAT_STOP).hits.forEach((i) => used.add(i));
-      if (!out.walletId) out.walletId = m.item.walletId;
+      // نفس البند موجود في محفظة تانية وانت ما قلتش شخصي ولا عهدة؟ المساعد يسألك
+      if (!out.walletId) {
+        const same = (c) => c.id !== m.item.id && c.kind === m.item.kind && !c.archived && (c.nameAr === m.item.nameAr || (c.nameEn && c.nameEn === m.item.nameEn));
+        out.walletAmbiguous = ix.categories.some((c) => same(c) && c.walletId !== m.item.walletId && wallets.some((w) => w.id === c.walletId));
+        out.walletId = m.item.walletId;
+      }
       if (!out.type) out.type = m.item.kind;
     }
   }
@@ -275,4 +284,14 @@ export function parseEntry(text, ix, { lastWalletId = null } = {}) {
   });
   out.note = rest.join(' ');
   return out;
+}
+
+// للمساعد: "ايوه احفظ" / "لا"
+const YES = ['ايوه', 'ايوا', 'اه', 'ايه', 'تمام', 'احفظ', 'حفظ', 'ماشي', 'اوكي', 'اوك', 'نعم', 'صح', 'سجل', 'سجلها', 'خلاص', 'yes', 'ok', 'okay', 'save'];
+const NO = ['لا', 'لأ', 'لاء', 'مش', 'غلط', 'الغي', 'الغاء', 'استني', 'no', 'cancel'];
+export function yesNo(text) {
+  const tk = normalize(text).split(' ');
+  if (tk.some((w) => NO.map(normalize).includes(w))) return false;
+  if (tk.some((w) => YES.map(normalize).includes(w))) return true;
+  return null;
 }

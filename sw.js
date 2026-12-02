@@ -1,6 +1,6 @@
 // Service Worker: بيخزن ملفات التطبيق عشان يفتح من غير نت.
 // غيّر رقم النسخة مع كل تحديث عشان الأجهزة تنزّل الملفات الجديدة.
-const VERSION = 'v0.5.1';
+const VERSION = 'v0.6.0';
 const CACHE = `hesabaty-${VERSION}`;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
@@ -11,7 +11,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' عشان ما ياخدش ملفات قديمة من كاش المتصفح ويخلطها بالجديدة
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
